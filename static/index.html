@@ -1,0 +1,917 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>mp3lib</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700&family=Syne:wght@400;700;800&display=swap');
+:root {
+  --bg:#0a0a0f;--surface:#12121a;--surface2:#1a1a26;--border:#2a2a3d;
+  --accent:#7c5cfc;--accent2:#fc5c7d;--accent3:#5cfcb8;--text:#e8e8f0;--muted:#6666a0;
+  --mono:'Space Mono',monospace;--sans:'Syne',sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0;}
+body{background:var(--bg);color:var(--text);font-family:var(--sans);height:100vh;display:flex;flex-direction:column;overflow:hidden;}
+header{flex-shrink:0;display:flex;align-items:center;padding:0 20px;height:52px;border-bottom:1px solid var(--border);background:var(--surface);gap:16px;}
+header h1{font-size:18px;font-weight:800;letter-spacing:.08em;color:var(--accent);}
+header h1 span{color:var(--text);}
+.header-stats{display:flex;gap:20px;margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--muted);}
+.header-stats b{color:var(--text);}
+.workspace{display:flex;flex:1;overflow:hidden;}
+.resize-handle{width:4px;background:var(--border);cursor:col-resize;flex-shrink:0;transition:background .15s;position:relative;z-index:10;}
+.resize-handle:hover,.resize-handle.dragging{background:var(--accent);}
+
+/* sidebar */
+.sidebar{width:260px;min-width:160px;max-width:480px;background:var(--surface);display:flex;flex-direction:column;overflow:hidden;flex-shrink:0;}
+.sidebar-header{padding:14px 16px 10px;border-bottom:1px solid var(--border);}
+.sidebar-header h3{font-size:11px;letter-spacing:.12em;color:var(--muted);text-transform:uppercase;}
+.key-filter{display:flex;flex-wrap:wrap;gap:3px;padding:8px 16px;border-bottom:1px solid var(--border);}
+.key-chip{padding:2px 6px;border-radius:3px;font-family:var(--mono);font-size:10px;font-weight:700;cursor:pointer;border:1px solid transparent;opacity:.5;transition:all .15s;}
+.key-chip.on{opacity:1;border-color:rgba(255,255,255,.2);}
+.key-chip-clear{padding:2px 6px;border-radius:3px;font-family:var(--mono);font-size:10px;cursor:pointer;border:1px solid var(--border);color:var(--muted);background:none;transition:all .15s;}
+.key-chip-clear:hover{color:var(--accent2);border-color:var(--accent2);}
+input.search{width:100%;padding:8px 10px;background:var(--bg);border:none;border-bottom:1px solid var(--border);color:var(--text);font-family:var(--mono);font-size:12px;outline:none;}
+input.search:focus{border-bottom-color:var(--accent);}
+.track-list{overflow-y:auto;flex:1;}
+.track-item{padding:9px 16px;border-bottom:1px solid #1a1a26;cursor:pointer;transition:background .12s;}
+.track-item:hover{background:var(--surface2);}
+.track-item.active{background:#1d1535;border-left:2px solid var(--accent);}
+.track-title{font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.track-artist{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px;}
+.track-meta{margin-top:4px;font-family:var(--mono);font-size:10px;display:flex;gap:6px;}
+.tag{display:inline-block;padding:1px 5px;border-radius:3px;font-family:var(--mono);font-size:10px;font-weight:700;}
+.tag-key{background:#1d1535;color:var(--accent);}
+.tag-bpm{background:#1a1a26;color:var(--muted);}
+.tag-energy{background:#1a2614;color:var(--accent3);}
+
+/* center */
+.center-pane{flex:1;min-width:300px;display:flex;flex-direction:column;overflow:hidden;}
+.tab-bar{display:flex;border-bottom:1px solid var(--border);background:var(--surface);padding:0 16px;flex-shrink:0;}
+.tab-btn{padding:12px 18px;border:none;background:transparent;color:var(--muted);font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;transition:all .15s;}
+.tab-btn.active{color:var(--accent);border-bottom-color:var(--accent);}
+.tab-btn:hover:not(.active){color:var(--text);}
+.pane{display:none;flex:1;overflow:hidden;flex-direction:column;}
+.pane.active{display:flex;}
+
+/* filter bar */
+.filter-bar{background:var(--surface);border-bottom:1px solid var(--border);padding:10px 16px;display:flex;flex-direction:column;gap:8px;flex-shrink:0;}
+.filter-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+.filter-label{font-family:var(--mono);font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;min-width:52px;}
+.dim-toggles,.harmony-modes,.intent-pills{display:flex;gap:5px;flex-wrap:wrap;}
+.dim-toggle,.hmode-btn,.intent-pill{padding:4px 9px;border-radius:4px;border:1px solid var(--border);background:var(--surface2);color:var(--muted);font-family:var(--mono);font-size:10px;cursor:pointer;transition:all .15s;}
+.dim-toggle.on{color:white;border-color:transparent;}
+.dim-toggle[data-dim="harmony"].on{background:#4a2fc0;color:#c4b5fd;border-color:#7c5cfc;}
+.dim-toggle[data-dim="rhythm"].on{background:#0f3d2e;color:#5cfcb8;border-color:#5cfcb8;}
+.dim-toggle[data-dim="energy"].on{background:#3d0f1f;color:#fc5c7d;border-color:#fc5c7d;}
+.dim-toggle[data-dim="groove"].on{background:#3d2a0f;color:#fcb85c;border-color:#fcb85c;}
+.dim-toggle[data-dim="mood"].on{background:#0f2a3d;color:#5caafc;border-color:#5caafc;}
+.dim-toggle[data-dim="vocal"].on{background:#2a0f3d;color:#e85cfc;border-color:#e85cfc;}
+.hmode-btn.on{background:#1d1535;color:var(--accent);border-color:var(--accent);}
+.intent-pill.on{background:var(--accent);color:white;border-color:var(--accent);}
+
+/* suggestions */
+.suggestions-scroll{overflow-y:auto;flex:1;}
+.suggestion-item{padding:10px 16px;border-bottom:1px solid #1a1a26;cursor:pointer;display:flex;align-items:center;gap:10px;transition:background .12s;}
+.suggestion-item:hover{background:var(--surface2);}
+.suggestion-item.active-candidate{background:#1d1535;border-left:2px solid var(--accent3);}
+.sug-score{font-family:var(--mono);font-size:16px;font-weight:700;min-width:36px;text-align:center;}
+.sug-info{flex:1;min-width:0;}
+.sug-title{font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.sug-artist{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px;}
+.sug-meta{font-family:var(--mono);font-size:10px;color:var(--muted);margin-top:3px;display:flex;gap:6px;}
+.add-btn{width:24px;height:24px;border-radius:4px;border:1px solid var(--border);background:var(--surface2);color:var(--muted);font-size:16px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0;transition:all .15s;}
+.add-btn:hover{background:var(--accent);border-color:var(--accent);color:white;}
+
+/* track detail */
+.track-detail{border-top:1px solid var(--border);background:var(--surface);padding:14px 16px;flex-shrink:0;display:none;}
+.track-detail.visible{display:block;}
+.detail-header{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:10px;}
+.detail-title{font-size:14px;font-weight:800;}
+.detail-artist{font-size:11px;color:var(--muted);margin-top:2px;}
+.detail-close{background:none;border:none;color:var(--muted);font-size:16px;cursor:pointer;padding:0;}
+.detail-close:hover{color:var(--text);}
+.feature-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:10px;}
+.feature-cell{background:var(--bg);border-radius:6px;padding:6px 8px;}
+.fc-label{font-family:var(--mono);font-size:9px;color:var(--muted);text-transform:uppercase;}
+.fc-value{font-family:var(--mono);font-size:13px;font-weight:700;margin-top:1px;}
+.chem-row{display:flex;align-items:center;gap:6px;margin-bottom:4px;}
+.chem-overall{font-family:var(--mono);font-size:22px;font-weight:700;min-width:40px;}
+.dim-mini-bars{flex:1;display:flex;flex-direction:column;gap:3px;}
+.dim-mini-row{display:flex;align-items:center;gap:6px;}
+.dim-mini-name{font-family:var(--mono);font-size:9px;color:var(--muted);width:50px;}
+.dim-mini-bg{flex:1;height:3px;background:var(--bg);border-radius:2px;overflow:hidden;}
+.dim-mini-fill{height:100%;border-radius:2px;}
+.dim-mini-val{font-family:var(--mono);font-size:9px;color:var(--muted);width:24px;text-align:right;}
+
+/* graph */
+.graph-pane{position:relative;background:var(--bg);}
+#graph-svg{width:100%;height:100%;}
+.graph-controls{position:absolute;top:12px;left:12px;display:flex;gap:8px;z-index:10;}
+.btn{padding:6px 12px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-family:var(--mono);font-size:11px;cursor:pointer;transition:all .15s;}
+.btn:hover{border-color:var(--accent);color:var(--accent);}
+.btn.active{background:var(--accent);border-color:var(--accent);color:white;}
+#tooltip{position:absolute;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:10px 14px;font-family:var(--mono);font-size:11px;pointer-events:none;opacity:0;transition:opacity .1s;z-index:100;min-width:180px;}
+#tooltip .tt-title{font-size:13px;font-family:var(--sans);font-weight:700;margin-bottom:6px;}
+#tooltip .tt-row{color:var(--muted);display:flex;justify-content:space-between;gap:12px;margin-bottom:2px;}
+#tooltip .tt-row b{color:var(--text);}
+#tooltip .tt-divider{border:none;border-top:1px solid var(--border);margin:6px 0;}
+#tooltip .tt-dim-row{display:flex;align-items:center;gap:6px;margin-bottom:3px;}
+#tooltip .tt-dim-name{font-size:9px;color:var(--muted);width:48px;text-transform:uppercase;}
+#tooltip .tt-dim-bg{flex:1;height:3px;background:var(--bg);border-radius:2px;overflow:hidden;}
+#tooltip .tt-dim-fill{height:100%;border-radius:2px;}
+#tooltip .tt-dim-val{font-size:9px;color:var(--muted);width:22px;text-align:right;}
+
+/* set list */
+.setlist-panel{width:280px;min-width:180px;max-width:500px;background:var(--surface);display:flex;flex-direction:column;overflow:hidden;flex-shrink:0;}
+.setlist-header{padding:14px 16px 10px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;flex-shrink:0;}
+.setlist-header h3{font-size:11px;letter-spacing:.12em;color:var(--muted);text-transform:uppercase;}
+.setlist-actions{display:flex;gap:6px;}
+.icon-btn{background:none;border:1px solid var(--border);border-radius:4px;color:var(--muted);font-size:11px;padding:3px 7px;cursor:pointer;font-family:var(--mono);transition:all .15s;}
+.icon-btn:hover{border-color:var(--accent2);color:var(--accent2);}
+.set-flow{padding:10px 16px;border-bottom:1px solid var(--border);flex-shrink:0;}
+.set-flow-label{font-family:var(--mono);font-size:9px;color:var(--muted);text-transform:uppercase;margin-bottom:6px;display:flex;justify-content:space-between;}
+.flow-bar{display:flex;gap:2px;height:6px;border-radius:3px;overflow:hidden;}
+.flow-segment{flex:1;border-radius:2px;}
+.setlist-scroll{overflow-y:auto;flex:1;}
+.set-item{padding:10px 14px;border-bottom:1px solid #1a1a26;display:flex;align-items:center;gap:8px;cursor:pointer;transition:background .12s;position:relative;}
+.set-item:hover{background:var(--surface2);}
+.set-item.dragging{opacity:.4;}
+.set-item.drag-over{border-top:2px solid var(--accent);}
+.set-item.active{background:#1d1535;border-left:2px solid var(--accent);}
+.set-num{font-family:var(--mono);font-size:11px;color:var(--muted);min-width:18px;text-align:right;}
+.set-info{flex:1;min-width:0;}
+.set-title{font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.set-artist{font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px;}
+.set-tags{display:flex;gap:4px;margin-top:3px;}
+.set-remove{background:none;border:none;color:var(--muted);font-size:14px;cursor:pointer;padding:2px 4px;border-radius:3px;opacity:0;transition:all .15s;}
+.set-item:hover .set-remove{opacity:1;}
+.set-remove:hover{color:var(--accent2);background:#1a0a0f;}
+.set-transition{padding:3px 14px 3px 40px;display:flex;align-items:center;gap:8px;}
+.trans-arrow{font-size:10px;color:var(--muted);}
+.trans-score{font-family:var(--mono);font-size:11px;font-weight:700;}
+.trans-bar-bg{flex:1;height:2px;background:var(--bg);border-radius:1px;overflow:hidden;}
+.trans-bar-fill{height:100%;border-radius:1px;}
+
+/* history modal */
+.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:200;display:flex;align-items:center;justify-content:center;}
+.modal{background:var(--surface);border:1px solid var(--border);border-radius:12px;width:480px;max-height:70vh;display:flex;flex-direction:column;overflow:hidden;}
+.modal-header{padding:16px 20px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;}
+.modal-header h2{font-size:14px;font-weight:800;letter-spacing:.05em;}
+.modal-close{background:none;border:none;color:var(--muted);font-size:18px;cursor:pointer;}
+.modal-close:hover{color:var(--text);}
+.modal-body{overflow-y:auto;flex:1;padding:12px;}
+.history-item{padding:12px;border:1px solid var(--border);border-radius:8px;margin-bottom:8px;cursor:pointer;transition:border-color .15s;}
+.history-item:hover{border-color:var(--accent);}
+.history-date{font-family:var(--mono);font-size:10px;color:var(--muted);margin-bottom:4px;}
+.history-tracks{font-size:12px;color:var(--text);line-height:1.5;}
+.history-meta{font-family:var(--mono);font-size:10px;color:var(--muted);margin-top:4px;}
+.history-actions{display:flex;gap:6px;margin-top:8px;}
+
+.empty-state{padding:24px 16px;text-align:center;color:var(--muted);font-size:13px;line-height:1.6;}
+::-webkit-scrollbar{width:4px;}
+::-webkit-scrollbar-track{background:transparent;}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px;}
+.loading{display:flex;align-items:center;justify-content:center;height:100%;flex-direction:column;gap:12px;color:var(--muted);font-family:var(--mono);font-size:13px;}
+.spinner{width:32px;height:32px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite;}
+@keyframes spin{to{transform:rotate(360deg);}}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>MP3<span>LIB</span></h1>
+  <div class="header-stats">
+    <span>TRACKS <b id="stat-tracks">—</b></span>
+    <span>SET <b id="stat-set">0</b></span>
+  </div>
+</header>
+
+<div class="workspace">
+  <!-- Sidebar -->
+  <div class="sidebar" id="sidebar">
+    <div class="sidebar-header">
+      <h3>Library</h3>
+    </div>
+    <!-- Key filter -->
+    <div class="key-filter" id="key-filter"></div>
+    <input class="search" type="text" placeholder="Search title, artist, key…" id="search-input">
+    <div class="track-list" id="track-list">
+      <div class="loading"><div class="spinner"></div>Loading…</div>
+    </div>
+  </div>
+
+  <div class="resize-handle" id="rh-left"></div>
+
+  <!-- Center -->
+  <div class="center-pane">
+    <div class="tab-bar">
+      <button class="tab-btn active" onclick="switchTab('whatnext')">What Next</button>
+      <button class="tab-btn" onclick="switchTab('graph')">Library Graph</button>
+    </div>
+
+    <!-- What Next -->
+    <div class="pane active" id="pane-whatnext">
+      <div class="filter-bar">
+        <div class="filter-row">
+          <span class="filter-label">Intent</span>
+          <div class="intent-pills">
+            <button class="intent-pill on" data-intent="maintain" onclick="setIntent(this)">Maintain</button>
+            <button class="intent-pill" data-intent="ramp_up" onclick="setIntent(this)">Ramp Up</button>
+            <button class="intent-pill" data-intent="cool_down" onclick="setIntent(this)">Cool Down</button>
+            <button class="intent-pill" data-intent="surprise" onclick="setIntent(this)">Surprise</button>
+          </div>
+        </div>
+        <div class="filter-row">
+          <span class="filter-label">Dims</span>
+          <div class="dim-toggles">
+            <button class="dim-toggle on" data-dim="harmony" onclick="toggleDim(this)">Harmony</button>
+            <button class="dim-toggle on" data-dim="rhythm"  onclick="toggleDim(this)">Rhythm</button>
+            <button class="dim-toggle on" data-dim="energy"  onclick="toggleDim(this)">Energy</button>
+            <button class="dim-toggle on" data-dim="groove"  onclick="toggleDim(this)">Groove</button>
+            <button class="dim-toggle on" data-dim="mood"    onclick="toggleDim(this)">Mood</button>
+            <button class="dim-toggle on" data-dim="vocal"   onclick="toggleDim(this)">Vocal</button>
+          </div>
+        </div>
+        <div class="filter-row" id="harmony-row">
+          <span class="filter-label">Key rules</span>
+          <div class="harmony-modes">
+            <button class="hmode-btn on" data-hmode="same"     onclick="toggleHmode(this)">Same</button>
+            <button class="hmode-btn on" data-hmode="relative" onclick="toggleHmode(this)">Relative</button>
+            <button class="hmode-btn on" data-hmode="adjacent" onclick="toggleHmode(this)">±1</button>
+            <button class="hmode-btn"    data-hmode="tension5" onclick="toggleHmode(this)">5↓</button>
+            <button class="hmode-btn"    data-hmode="tension2" onclick="toggleHmode(this)">2↑</button>
+            <button class="hmode-btn"    data-hmode="extended" onclick="toggleHmode(this)">±2</button>
+          </div>
+        </div>
+      </div>
+      <div class="suggestions-scroll" id="suggestions-list">
+        <div class="empty-state">Select a track from the library<br>to see compatible next tracks</div>
+      </div>
+      <div class="track-detail" id="track-detail">
+        <div class="detail-header">
+          <div><div class="detail-title" id="detail-title"></div><div class="detail-artist" id="detail-artist"></div></div>
+          <button class="detail-close" onclick="closeDetail()">✕</button>
+        </div>
+        <div class="feature-grid" id="detail-features"></div>
+        <div id="detail-chemistry"></div>
+      </div>
+    </div>
+
+    <!-- Graph -->
+    <div class="pane graph-pane" id="pane-graph">
+      <div class="graph-controls">
+        <button class="btn active" id="btn-color-energy" onclick="setColorMode('energy')">Energy</button>
+        <button class="btn" id="btn-color-mood" onclick="setColorMode('mood')">Mood</button>
+        <button class="btn" id="btn-color-key" onclick="setColorMode('key')">Key</button>
+      </div>
+      <svg id="graph-svg"></svg>
+      <div id="tooltip"></div>
+    </div>
+  </div>
+
+  <div class="resize-handle" id="rh-right"></div>
+
+  <!-- Set list -->
+  <div class="setlist-panel" id="setlist-panel">
+    <div class="setlist-header">
+      <h3>Set List</h3>
+      <div class="setlist-actions">
+        <button class="icon-btn" onclick="showHistory()">History</button>
+        <button class="icon-btn" onclick="exportSet()">Export</button>
+        <button class="icon-btn" onclick="saveSet()">Save</button>
+        <button class="icon-btn" onclick="clearSet()">✕</button>
+      </div>
+    </div>
+    <div class="set-flow" id="set-flow" style="display:none">
+      <div class="set-flow-label"><span>Set Flow</span><span id="set-avg-score"></span></div>
+      <div class="flow-bar" id="flow-bar"></div>
+    </div>
+    <div class="setlist-scroll" id="setlist-items">
+      <div class="empty-state">Add tracks to build your set</div>
+    </div>
+  </div>
+</div>
+
+<!-- History modal -->
+<div class="modal-overlay" id="history-modal" style="display:none" onclick="if(event.target===this)closeHistory()">
+  <div class="modal">
+    <div class="modal-header">
+      <h2>SET HISTORY</h2>
+      <button class="modal-close" onclick="closeHistory()">✕</button>
+    </div>
+    <div class="modal-body" id="history-body"></div>
+  </div>
+</div>
+
+<script>
+// ── State ──────────────────────────────────────────────────────────────────
+let ALL_TRACKS=[], selectedId=null, intent='maintain', colorMode='energy';
+let svg,g,node,link,simulation,graphInited=false;
+let activeDims=new Set(['harmony','rhythm','energy','groove','mood','vocal']);
+let activeHmodes=new Set(['same','relative','adjacent']);
+let SET_LIST=[]; // array of track ids
+let SET_TRANSITIONS={}; // cache: 'id1|id2' -> chemistry result
+let activeKeyFilter=null;
+
+const HISTORY_KEY='mp3lib_set_history';
+const MAX_HISTORY=20;
+
+// ── Camelot ────────────────────────────────────────────────────────────────
+const CAMELOT_COLORS={
+  '1A':'#a855f7','2A':'#9333ea','3A':'#7c3aed','4A':'#6366f1','5A':'#3b82f6',
+  '6A':'#06b6d4','7A':'#10b981','8A':'#84cc16','9A':'#eab308','10A':'#f97316',
+  '11A':'#ef4444','12A':'#ec4899',
+  '1B':'#c084fc','2B':'#a78bfa','3B':'#818cf8','4B':'#60a5fa','5B':'#38bdf8',
+  '6B':'#34d399','7B':'#a3e635','8B':'#fde047','9B':'#fb923c','10B':'#f87171',
+  '11B':'#f472b6','12B':'#e879f9',
+};
+const DIM_COLORS={harmony:'#7c5cfc',rhythm:'#5cfcb8',energy:'#fc5c7d',groove:'#fcb85c',mood:'#5caafc',vocal:'#e85cfc'};
+
+// compatible keys for a given camelot key
+function compatibleKeys(c){
+  if(!c||c==='?') return new Set();
+  const n=parseInt(c),s=c.slice(-1);
+  const keys=new Set();
+  if(activeHmodes.has('same')) keys.add(c);
+  if(activeHmodes.has('relative')) keys.add(n+(s==='A'?'B':'A'));
+  if(activeHmodes.has('adjacent')){keys.add(((n)%12+1)+''+s);keys.add(((n-2+12)%12+1)+''+s);}
+  if(activeHmodes.has('extended')){keys.add(((n+1)%12+1)+''+s);keys.add(((n-3+12)%12+1)+''+s);}
+  if(activeHmodes.has('tension5')) keys.add(((n+6)%12+1)+''+s);
+  if(activeHmodes.has('tension2')) keys.add(((n+1)%12+1)+''+s);
+  return keys;
+}
+
+function harmonyScore(c1,c2){
+  c1=(c1||'').trim(); c2=(c2||'').trim();
+  if(!c1||!c2||c1==='?'||c2==='?') return 0.5;
+  if(c1===c2) return activeHmodes.has('same')?1.0:0.3;
+  const n1=parseInt(c1),s1=c1.slice(-1),n2=parseInt(c2),s2=c2.slice(-1);
+  const diff=Math.min(Math.abs(n1-n2),12-Math.abs(n1-n2));
+  if(n1===n2&&s1!==s2) return activeHmodes.has('relative')?0.85:0.3;
+  if(s1===s2&&diff===1) return activeHmodes.has('adjacent')?0.80:0.3;
+  if(s1===s2&&diff===2) return activeHmodes.has('extended')?0.55:0.3;
+  const fwd=(n2-n1+12)%12;
+  if(fwd===7) return activeHmodes.has('tension5')?0.65:0.3;
+  if(fwd===2) return activeHmodes.has('tension2')?0.60:0.3;
+  return Math.max(0.15, 0.45 - diff * 0.05);
+}
+
+// ── Scoring ────────────────────────────────────────────────────────────────
+const BASE_WEIGHTS={
+  maintain:{harmony:.25,rhythm:.25,energy:.20,groove:.10,mood:.12,vocal:.08},
+  ramp_up:{harmony:.20,rhythm:.20,energy:.30,groove:.10,mood:.12,vocal:.08},
+  cool_down:{harmony:.20,rhythm:.20,energy:.30,groove:.10,mood:.12,vocal:.08},
+  surprise:{harmony:.15,rhythm:.15,energy:.25,groove:.15,mood:.20,vocal:.10},
+};
+function bpmScore(b1,b2){
+  if(!b1||!b2)return 0.5;
+  let r=Math.max(Math.min(b1,b2)/Math.max(b1,b2),Math.min(b1,b2*2)/Math.max(b1,b2*2),Math.min(b1*2,b2)/Math.max(b1*2,b2));
+  if(r>.97)return 1;if(r>.94)return .85;if(r>.88)return .65;if(r>.80)return .40;
+  return Math.max(0,r-.5);
+}
+function energyScore(e1,e2){
+  if(!e1)return 0.5;
+  const d=(e2-e1)/(e1+1e-8);
+  if(intent==='maintain')return Math.max(0,1-Math.abs(d)*3);
+  if(intent==='ramp_up')return d>0?Math.min(1,.5+d*2):Math.max(0,.5+d);
+  if(intent==='cool_down')return d<0?Math.min(1,.5-d*2):Math.max(0,.5-d);
+  return Math.min(1,Math.abs(d)*2);
+}
+function textureScore(t1,t2){
+  if(!t1||!t2)return 0.5;
+  const dot=t1.reduce((s,v,i)=>s+v*t2[i],0);
+  const n=Math.sqrt(t1.reduce((s,v)=>s+v*v,0))*Math.sqrt(t2.reduce((s,v)=>s+v*v,0));
+  return(dot/(n+1e-8)+1)/2;
+}
+function scoreChemistry(a,b){
+  const all={
+    harmony:harmonyScore(a.camelot,b.camelot),
+    rhythm:bpmScore(a.bpm,b.bpm),
+    energy:energyScore(a.energy,b.energy),
+    groove:((a.groove||.5)+(b.groove||.5))/2,
+    mood:1-Math.abs((a.mood||.5)-(b.mood||.5)),
+    vocal:Math.max(0,1-Math.abs((a.vocal_zcr||.05)-(b.vocal_zcr||.05))*20),
+  };
+  const wb=BASE_WEIGHTS[intent]||BASE_WEIGHTS.maintain;
+  let tw=0;const w={};
+  for(const d in wb){w[d]=activeDims.has(d)?wb[d]:0;tw+=w[d];}
+  if(!tw)tw=1;
+  const tex=textureScore(a.mfcc_mean,b.mfcc_mean);
+  let ov=0;for(const d in w)ov+=all[d]*w[d]/tw;
+  return{score:Math.round(Math.min(1,ov*(.9+tex*.2))*1000)/10,
+    dimensions:Object.fromEntries(Object.entries(all).map(([k,v])=>[k,Math.round(v*1000)/10]))};
+}
+
+// ── Init ───────────────────────────────────────────────────────────────────
+async function init(){
+  const tracks=await fetch('/api/tracks').then(r=>r.json());
+  ALL_TRACKS=tracks.map(t=>({...t, camelot:(t.camelot||'').trim(), mode:(t.mode||'').trim()}));
+  document.getElementById('stat-tracks').textContent=tracks.length;
+  renderKeyFilter();
+  renderTrackList(tracks);
+}
+
+// ── Key filter ─────────────────────────────────────────────────────────────
+function renderKeyFilter(){
+  const keys=[...new Set(ALL_TRACKS.map(t=>t.camelot).filter(k=>k&&k!=='?'))].sort((a,b)=>{
+    const na=parseInt(a),nb=parseInt(b);
+    return na!==nb?na-nb:a.slice(-1).localeCompare(b.slice(-1));
+  });
+  const el=document.getElementById('key-filter');
+  el.innerHTML='';
+  keys.forEach(k=>{
+    const btn=document.createElement('button');
+    btn.className='key-chip'+(k===activeKeyFilter?' on':'');
+    btn.textContent=k;
+    btn.style.background=CAMELOT_COLORS[k]||'#333';
+    btn.style.color='#000';
+    btn.onclick=()=>toggleKeyFilter(k);
+    el.appendChild(btn);
+  });
+  if(keys.length){
+    const clr=document.createElement('button');
+    clr.className='key-chip-clear';clr.textContent='All';
+    clr.onclick=()=>toggleKeyFilter(null);
+    el.appendChild(clr);
+  }
+}
+
+function toggleKeyFilter(k){
+  activeKeyFilter=activeKeyFilter===k?null:k;
+  renderKeyFilter();
+  applyFilters();
+}
+
+function applyFilters(){
+  const q=document.getElementById('search-input').value.toLowerCase();
+  let filtered=ALL_TRACKS;
+  if(activeKeyFilter) filtered=filtered.filter(t=>t.camelot===activeKeyFilter);
+  if(q) filtered=filtered.filter(t=>
+    t.title?.toLowerCase().includes(q)||t.artist?.toLowerCase().includes(q)||
+    t.camelot?.toLowerCase().includes(q)||String(t.bpm).includes(q));
+  renderTrackList(filtered);
+}
+
+// ── Track list ─────────────────────────────────────────────────────────────
+function renderTrackList(tracks){
+  const el=document.getElementById('track-list');
+  el.innerHTML='';
+  tracks.forEach(t=>{
+    const div=document.createElement('div');
+    div.className='track-item'+(t.id===selectedId?' active':'');
+    div.dataset.id=t.id;
+    const inSet=SET_LIST.includes(t.id);
+    div.innerHTML=`
+      <div style="display:flex;align-items:flex-start;gap:6px">
+        <div style="flex:1;min-width:0">
+          <div class="track-title">${esc(t.title)}</div>
+          <div class="track-artist">${esc(t.artist||'Unknown')}</div>
+          <div class="track-meta">
+            <span class="tag tag-key">${t.camelot||'?'}</span>
+            <span class="tag tag-bpm">${t.bpm} BPM</span>
+            <span class="tag tag-energy">${(t.energy||0).toFixed(1)}E</span>
+          </div>
+        </div>
+        <button class="add-btn" style="margin-top:2px;flex-shrink:0;${inSet?'background:var(--accent);border-color:var(--accent);color:white':''}"
+          title="${inSet?'Already in set':'Add to set'}"
+          onclick="event.stopPropagation();addToSet('${t.id}')">${inSet?'✓':'+'}</button>
+      </div>`;
+    div.onclick=()=>selectTrack(t.id);
+    el.appendChild(div);
+  });
+}
+
+document.getElementById('search-input').addEventListener('input',()=>applyFilters());
+
+// ── Tabs ───────────────────────────────────────────────────────────────────
+function switchTab(name){
+  document.querySelectorAll('.tab-btn').forEach((b,i)=>b.classList.toggle('active',['whatnext','graph'][i]===name));
+  document.querySelectorAll('.pane').forEach(p=>p.classList.remove('active'));
+  document.getElementById('pane-'+name).classList.add('active');
+  if(name==='graph'&&!graphInited)initGraph();
+}
+
+// ── Filters ────────────────────────────────────────────────────────────────
+function toggleDim(btn){
+  const d=btn.dataset.dim;
+  if(activeDims.has(d)){if(activeDims.size<=1)return;activeDims.delete(d);btn.classList.remove('on');}
+  else{activeDims.add(d);btn.classList.add('on');}
+  document.getElementById('harmony-row').style.display=activeDims.has('harmony')?'':'none';
+  if(selectedId)computeAndRenderSuggestions();
+}
+function toggleHmode(btn){
+  const m=btn.dataset.hmode;
+  if(activeHmodes.has(m)){activeHmodes.delete(m);btn.classList.remove('on');}
+  else{activeHmodes.add(m);btn.classList.add('on');}
+  if(selectedId)computeAndRenderSuggestions();
+}
+function setIntent(btn){
+  intent=btn.dataset.intent;
+  document.querySelectorAll('.intent-pill').forEach(b=>b.classList.remove('on'));
+  btn.classList.add('on');
+  if(selectedId)computeAndRenderSuggestions();
+}
+
+// ── Select & suggest ───────────────────────────────────────────────────────
+function selectTrack(id){
+  selectedId=id;
+  document.querySelectorAll('.track-item').forEach(el=>el.classList.toggle('active',el.dataset.id===id));
+  if(node)node.attr('stroke',d=>d.id===id?'white':'none');
+  closeDetail();
+  computeAndRenderSuggestions();
+  if(SET_LIST.length)renderSetList();
+}
+
+function computeAndRenderSuggestions(){
+  const track=ALL_TRACKS.find(t=>t.id===selectedId);
+  if(!track)return;
+  const results=ALL_TRACKS
+    .filter(t=>t.id!==selectedId)
+    .map(t=>({track:t,chemistry:scoreChemistry(track,t)}))
+    .sort((a,b)=>b.chemistry.score-a.chemistry.score)
+    .filter(x=>x.chemistry.score<99).slice(0,30);
+  renderSuggestions(results);
+}
+
+function renderSuggestions(items){
+  const el=document.getElementById('suggestions-list');
+  if(!items.length){el.innerHTML='<div class="empty-state">No suggestions</div>';return;}
+  el.innerHTML='';
+  items.forEach(item=>{
+    const t=item.track,s=item.chemistry.score,inSet=SET_LIST.includes(t.id);
+    const div=document.createElement('div');
+    div.className='suggestion-item';
+    div.innerHTML=`
+      <div class="sug-score" style="color:${scoreColor(s)}">${s.toFixed(0)}</div>
+      <div class="sug-info">
+        <div class="sug-title">${esc(t.title)}</div>
+        <div class="sug-artist">${esc(t.artist||'Unknown')}</div>
+        <div class="sug-meta">
+          <span class="tag tag-key">${t.camelot||'?'}</span>
+          <span>${t.bpm} BPM</span><span>${(t.energy||0).toFixed(1)}E</span>
+        </div>
+      </div>
+      <button class="add-btn" title="${inSet?'In set':'Add to set'}" style="${inSet?'background:var(--accent);border-color:var(--accent);color:white':''}"
+        onclick="event.stopPropagation();addToSet('${t.id}')">${inSet?'✓':'+'}</button>`;
+    div.onclick=()=>{
+      document.querySelectorAll('.suggestion-item').forEach(x=>x.classList.remove('active-candidate'));
+      div.classList.add('active-candidate');
+      showDetail(t,item.chemistry);
+    };
+    el.appendChild(div);
+  });
+}
+
+// ── Track detail ───────────────────────────────────────────────────────────
+function showDetail(t,chem){
+  document.getElementById('detail-title').textContent=t.title;
+  document.getElementById('detail-artist').textContent=t.artist||'Unknown';
+  document.getElementById('detail-features').innerHTML=`
+    <div class="feature-cell"><div class="fc-label">Key</div><div class="fc-value" style="color:${CAMELOT_COLORS[t.camelot]||'var(--accent)'}">${t.camelot||'?'}</div></div>
+    <div class="feature-cell"><div class="fc-label">BPM</div><div class="fc-value">${t.bpm}</div></div>
+    <div class="feature-cell"><div class="fc-label">Energy</div><div class="fc-value" style="color:var(--accent3)">${(t.energy||0).toFixed(2)}</div></div>
+    <div class="feature-cell"><div class="fc-label">Mood</div><div class="fc-value">${((t.mood||.5)*100).toFixed(0)}%</div></div>
+    <div class="feature-cell"><div class="fc-label">Groove</div><div class="fc-value">${((t.groove||.5)*100).toFixed(0)}%</div></div>
+    <div class="feature-cell"><div class="fc-label">Duration</div><div class="fc-value">${fmtDur(t.duration||0)}</div></div>`;
+  if(chem){
+    const s=chem.score;
+    document.getElementById('detail-chemistry').innerHTML=`
+      <div class="chem-row">
+        <div class="chem-overall" style="color:${scoreColor(s)}">${s.toFixed(0)}</div>
+        <div class="dim-mini-bars">${['harmony','rhythm','energy','groove','mood','vocal'].map(d=>`
+          <div class="dim-mini-row">
+            <span class="dim-mini-name">${d}</span>
+            <div class="dim-mini-bg"><div class="dim-mini-fill" style="width:${chem.dimensions[d]||0}%;background:${DIM_COLORS[d]}"></div></div>
+            <span class="dim-mini-val">${(chem.dimensions[d]||0).toFixed(0)}</span>
+          </div>`).join('')}
+        </div>
+      </div>`;
+  }else{document.getElementById('detail-chemistry').innerHTML='';}
+  document.getElementById('track-detail').classList.add('visible');
+}
+function closeDetail(){
+  document.getElementById('track-detail').classList.remove('visible');
+  document.querySelectorAll('.suggestion-item').forEach(x=>x.classList.remove('active-candidate'));
+}
+
+// ── Set list ───────────────────────────────────────────────────────────────
+function addToSet(id){
+  if(SET_LIST.includes(id))return;
+  // Pre-compute and cache transition from previous track
+  if(SET_LIST.length > 0){
+    const prevId = SET_LIST[SET_LIST.length-1];
+    const prevTrack = ALL_TRACKS.find(t=>t.id===prevId);
+    const newTrack = ALL_TRACKS.find(t=>t.id===id);
+    if(prevTrack && newTrack){
+      const key = prevId+'|'+id;
+      SET_TRANSITIONS[key] = scoreChemistry(prevTrack, newTrack);
+    }
+  }
+  SET_LIST.push(id);
+  renderSetList();
+  if(selectedId)computeAndRenderSuggestions();
+}
+function removeFromSet(idx){
+  SET_LIST.splice(idx,1);SET_TRANSITIONS={};renderSetList();
+  if(selectedId)computeAndRenderSuggestions();
+}
+function clearSet(){SET_LIST=[];SET_TRANSITIONS={};renderSetList();if(selectedId)computeAndRenderSuggestions();}
+
+function renderSetList(){
+  document.getElementById('stat-set').textContent=SET_LIST.length;
+  applyFilters();
+  const el=document.getElementById('setlist-items');
+  if(!SET_LIST.length){
+    el.innerHTML='<div class="empty-state">Add tracks to build your set</div>';
+    document.getElementById('set-flow').style.display='none';
+    return;
+  }
+  const tracks=SET_LIST.map(id=>ALL_TRACKS.find(t=>t.id===id)).filter(Boolean);
+  const transitions=[];
+  for(let i=0;i<tracks.length-1;i++){
+    const key=tracks[i].id+'|'+tracks[i+1].id;
+    if(!SET_TRANSITIONS[key]) SET_TRANSITIONS[key]=scoreChemistry(tracks[i],tracks[i+1]);
+    transitions.push(SET_TRANSITIONS[key]);
+  }
+  const avgScore=transitions.length?Math.round(transitions.reduce((s,t)=>s+t.score,0)/transitions.length):null;
+
+  const flowEl=document.getElementById('set-flow');
+  flowEl.style.display='block';
+  document.getElementById('set-avg-score').textContent=avgScore!==null?`avg ${avgScore}`:'';
+  document.getElementById('flow-bar').innerHTML=transitions.map(t=>
+    `<div class="flow-segment" style="background:${scoreColor(t.score)};opacity:.8" title="${t.score}"></div>`).join('');
+
+  el.innerHTML='';
+  tracks.forEach((t,i)=>{
+    if(i>0){
+      const tr=transitions[i-1];
+      const row=document.createElement('div');
+      row.className='set-transition';
+      row.style.cursor='pointer';
+      row.innerHTML=`<span class="trans-arrow">↓</span>
+        <span class="trans-score" style="color:${scoreColor(tr.score)}">${tr.score.toFixed(0)}</span>
+        <div class="trans-bar-bg"><div class="trans-bar-fill" style="width:${tr.score}%;background:${scoreColor(tr.score)}"></div></div>
+        <span style="font-family:var(--mono);font-size:9px;color:var(--muted);margin-left:2px">▸</span>`;
+      // hover: show dim bars inline below
+      row.addEventListener('mouseenter', ()=>{
+        if(row.querySelector('.trans-dims')) return;
+        const dd=document.createElement('div');
+        dd.className='trans-dims';
+        dd.style.cssText='padding:6px 0 2px 0;display:flex;flex-direction:column;gap:3px;width:100%;';
+        dd.innerHTML=['harmony','rhythm','energy','groove','mood','vocal'].map(d=>`
+          <div style="display:flex;align-items:center;gap:5px">
+            <span style="font-family:var(--mono);font-size:9px;color:var(--muted);width:48px;text-transform:uppercase">${d}</span>
+            <div style="flex:1;height:3px;background:var(--bg);border-radius:2px;overflow:hidden">
+              <div style="width:${tr.dimensions[d]||0}%;height:100%;background:${DIM_COLORS[d]};border-radius:2px"></div>
+            </div>
+            <span style="font-family:var(--mono);font-size:9px;color:var(--muted);width:22px;text-align:right">${(tr.dimensions[d]||0).toFixed(0)}</span>
+          </div>`).join('');
+        row.appendChild(dd);
+      });
+      row.addEventListener('mouseleave', ()=>{
+        const dd=row.querySelector('.trans-dims');
+        if(dd) dd.remove();
+      });
+      el.appendChild(row);
+    }
+    const div=document.createElement('div');
+    div.className='set-item'+(t.id===selectedId?' active':'');
+    div.draggable=true;div.dataset.idx=i;
+    div.onclick=()=>selectTrack(t.id);div.style.cursor='pointer';
+    div.innerHTML=`
+      <span class="set-num">${i+1}</span>
+      <div class="set-info">
+        <div class="set-title">${esc(t.title)}</div>
+        <div class="set-artist">${esc(t.artist||'Unknown')}</div>
+        <div class="set-tags">
+          <span class="tag tag-key">${t.camelot||'?'}</span>
+          <span class="tag tag-bpm">${t.bpm} BPM</span>
+        </div>
+      </div>
+      <button class="set-remove" onclick="event.stopPropagation();removeFromSet(${i})" title="Remove">✕</button>`;
+    div.addEventListener('dragstart',e=>{e.dataTransfer.setData('text/plain',i);div.classList.add('dragging');});
+    div.addEventListener('dragend',()=>div.classList.remove('dragging'));
+    div.addEventListener('dragover',e=>{e.preventDefault();div.classList.add('drag-over');});
+    div.addEventListener('dragleave',()=>div.classList.remove('drag-over'));
+    div.addEventListener('drop',e=>{
+      e.preventDefault();div.classList.remove('drag-over');
+      const from=parseInt(e.dataTransfer.getData('text/plain'));
+      if(from===i)return;
+      const item=SET_LIST.splice(from,1)[0];SET_LIST.splice(i,0,item);renderSetList();
+    });
+    el.appendChild(div);
+  });
+}
+
+// ── Export ─────────────────────────────────────────────────────────────────
+function exportSet(){
+  if(!SET_LIST.length)return;
+  const tracks=SET_LIST.map(id=>ALL_TRACKS.find(t=>t.id===id)).filter(Boolean);
+
+  // M3U
+  const m3u=['#EXTM3U',''];
+  tracks.forEach(t=>{
+    m3u.push(`#EXTINF:${Math.round(t.duration||0)},${t.artist||'Unknown'} - ${t.title}`);
+    m3u.push(t.filepath||t.filename);
+  });
+
+  const blob=new Blob([m3u.join('\n')],{type:'audio/x-mpegurl'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download=`set_${new Date().toISOString().slice(0,10)}.m3u`;
+  a.click();
+}
+
+// ── Set history ────────────────────────────────────────────────────────────
+function loadHistory(){
+  try{return JSON.parse(localStorage.getItem(HISTORY_KEY)||'[]');}
+  catch{return[];}
+}
+function saveHistory(h){localStorage.setItem(HISTORY_KEY,JSON.stringify(h));}
+
+function saveSet(){
+  if(!SET_LIST.length)return;
+  const tracks=SET_LIST.map(id=>ALL_TRACKS.find(t=>t.id===id)).filter(Boolean);
+  const h=loadHistory();
+  h.unshift({
+    date:new Date().toISOString(),
+    ids:[...SET_LIST],
+    summary:tracks.map(t=>`${t.title}`).join(' → '),
+    count:tracks.length,
+    avg:document.getElementById('set-avg-score').textContent,
+  });
+  if(h.length>MAX_HISTORY)h.splice(MAX_HISTORY);
+  saveHistory(h);
+  // brief flash on button
+  const btn=event.target;
+  btn.textContent='Saved!';btn.style.color='var(--accent3)';
+  setTimeout(()=>{btn.textContent='Save';btn.style.color='';},1500);
+}
+
+function showHistory(){
+  const h=loadHistory();
+  const body=document.getElementById('history-body');
+  if(!h.length){body.innerHTML='<div class="empty-state">No saved sets yet.<br>Build a set and click Save.</div>';}
+  else{
+    body.innerHTML='';
+    h.forEach((entry,i)=>{
+      const div=document.createElement('div');
+      div.className='history-item';
+      const d=new Date(entry.date);
+      div.innerHTML=`
+        <div class="history-date">${d.toLocaleDateString()} ${d.toLocaleTimeString()} · ${entry.count} tracks · ${entry.avg}</div>
+        <div class="history-tracks">${esc(entry.summary)}</div>
+        <div class="history-actions">
+          <button class="icon-btn" onclick="restoreSet(${i})">Restore</button>
+          <button class="icon-btn" onclick="deleteHistory(${i})">Delete</button>
+        </div>`;
+      body.appendChild(div);
+    });
+  }
+  document.getElementById('history-modal').style.display='flex';
+}
+
+function closeHistory(){document.getElementById('history-modal').style.display='none';}
+
+function restoreSet(i){
+  const h=loadHistory();
+  if(!h[i])return;
+  SET_LIST=h[i].ids.filter(id=>ALL_TRACKS.find(t=>t.id===id));
+  renderSetList();
+  closeHistory();
+}
+
+function deleteHistory(i){
+  const h=loadHistory();h.splice(i,1);saveHistory(h);showHistory();
+}
+
+// ── Graph ──────────────────────────────────────────────────────────────────
+function initGraph(){
+  graphInited=true;
+  const el=document.getElementById('graph-svg');
+  const W=el.clientWidth,H=el.clientHeight;
+  const subset=ALL_TRACKS.slice(0,150);
+  const edges=[];const seen=new Set();
+  subset.forEach((a,i)=>{
+    subset.map((b,j)=>j!==i?{b,s:scoreChemistry(a,b)}:null).filter(Boolean)
+      .sort((x,y)=>y.s.score-x.s.score).slice(0,3).forEach(({b,s})=>{
+        if(s.score<50)return;
+        const k=[a.id,b.id].sort().join('|');
+        if(!seen.has(k)){seen.add(k);edges.push({source:a.id,target:b.id,score:s.score,chem:s,ta:a,tb:b});}
+      });
+  });
+  svg=d3.select('#graph-svg');
+  const zoom=d3.zoom().scaleExtent([.2,4]).on('zoom',e=>g.attr('transform',e.transform));
+  svg.call(zoom);g=svg.append('g');
+
+  link=g.append('g').selectAll('line').data(edges).join('line')
+    .attr('stroke',d=>edgeColor(d.score))
+    .attr('stroke-width',d=>Math.max(1,(d.score-50)/15))
+    .attr('stroke-opacity',.6)
+    .style('cursor','pointer')
+    .on('mouseover',(e,d)=>showEdgeTT(e,d))
+    .on('mousemove',(e)=>moveTT(e))
+    .on('mouseout',hideTT);
+
+  node=g.append('g').selectAll('circle').data(subset).join('circle')
+    .attr('r',d=>5+(d.energy||0)).attr('fill',nodeColor)
+    .attr('stroke',d=>d.id===selectedId?'white':'none').attr('stroke-width',2).style('cursor','pointer')
+    .on('mouseover',(e,d)=>showNodeTT(e,d)).on('mousemove',e=>moveTT(e)).on('mouseout',hideTT)
+    .on('click',(e,d)=>{e.stopPropagation();selectTrack(d.id);})
+    .call(d3.drag()
+      .on('start',(e,d)=>{if(!e.active)simulation.alphaTarget(.3).restart();d.fx=d.x;d.fy=d.y;})
+      .on('drag',(e,d)=>{d.fx=e.x;d.fy=e.y;})
+      .on('end',(e,d)=>{if(!e.active)simulation.alphaTarget(0);d.fx=null;d.fy=null;}));
+
+  const nm=Object.fromEntries(subset.map(d=>[d.id,d]));
+  edges.forEach(e=>{e.source=nm[e.source]||e.source;e.target=nm[e.target]||e.target;});
+  simulation=d3.forceSimulation(subset)
+    .force('link',d3.forceLink(edges).id(d=>d.id).distance(80).strength(.3))
+    .force('charge',d3.forceManyBody().strength(-120))
+    .force('center',d3.forceCenter(W/2,H/2))
+    .force('collision',d3.forceCollide(d=>8+(d.energy||0)))
+    .on('tick',()=>{
+      link.attr('x1',d=>d.source.x).attr('y1',d=>d.source.y).attr('x2',d=>d.target.x).attr('y2',d=>d.target.y);
+      node.attr('cx',d=>d.x).attr('cy',d=>d.y);
+    });
+}
+
+function nodeColor(d){
+  if(colorMode==='key')return CAMELOT_COLORS[d.camelot]||'#6666a0';
+  if(colorMode==='mood')return d3.interpolateRgb('#5c7dfc','#fc5c7d')(d.mood||.5);
+  return d3.interpolateRgb('#1a6b8a','#7c5cfc')(Math.min((d.energy||0)/5,1));
+}
+function edgeColor(s){return s>=80?'#5cfcb8':s>=65?'#7c5cfc':s>=50?'#3a3a5c':'#2a2a3d';}
+function setColorMode(mode){
+  colorMode=mode;
+  document.querySelectorAll('.graph-controls .btn').forEach(b=>b.classList.remove('active'));
+  document.getElementById('btn-color-'+mode).classList.add('active');
+  if(node)node.attr('fill',nodeColor);
+}
+
+function showNodeTT(e,d){
+  const tt=document.getElementById('tooltip');
+  tt.innerHTML=`<div class="tt-title">${esc(d.title)}</div>
+    <div class="tt-row"><span>Artist</span><b>${esc(d.artist||'?')}</b></div>
+    <div class="tt-row"><span>Key</span><b>${d.camelot} ${d.mode||''}</b></div>
+    <div class="tt-row"><span>BPM</span><b>${d.bpm}</b></div>
+    <div class="tt-row"><span>Energy</span><b>${(d.energy||0).toFixed(2)}</b></div>`;
+  tt.style.opacity='1';moveTT(e);
+}
+
+function showEdgeTT(e,d){
+  const tt=document.getElementById('tooltip');
+  const dims=d.chem.dimensions;
+  const a=d.ta||(d.source.id?d.source:null);
+  const b=d.tb||(d.target.id?d.target:null);
+  const aName=a?esc(a.title):'?';
+  const bName=b?esc(b.title):'?';
+  tt.innerHTML=`
+    <div class="tt-title" style="font-size:11px;margin-bottom:8px">${aName} → ${bName}</div>
+    <div class="tt-row" style="margin-bottom:6px"><span>Chemistry</span><b style="color:${scoreColor(d.score)}">${d.score.toFixed(0)}</b></div>
+    <hr class="tt-divider">
+    ${['harmony','rhythm','energy','groove','mood','vocal'].map(dim=>`
+      <div class="tt-dim-row">
+        <span class="tt-dim-name">${dim}</span>
+        <div class="tt-dim-bg"><div class="tt-dim-fill" style="width:${dims[dim]||0}%;background:${DIM_COLORS[dim]}"></div></div>
+        <span class="tt-dim-val">${(dims[dim]||0).toFixed(0)}</span>
+      </div>`).join('')}`;
+  tt.style.opacity='1';moveTT(e);
+}
+
+function moveTT(e){
+  const tt=document.getElementById('tooltip'),r=document.getElementById('graph-svg').getBoundingClientRect();
+  let x=e.clientX-r.left+14,y=e.clientY-r.top+14;
+  if(x+220>r.width)x=e.clientX-r.left-230;
+  tt.style.left=x+'px';tt.style.top=y+'px';
+}
+function hideTT(){document.getElementById('tooltip').style.opacity='0';}
+
+// ── Resize ─────────────────────────────────────────────────────────────────
+function makeResizable(handleId,targetId,side){
+  const handle=document.getElementById(handleId),target=document.getElementById(targetId);
+  let startX,startW;
+  handle.addEventListener('mousedown',e=>{
+    startX=e.clientX;startW=target.offsetWidth;handle.classList.add('dragging');
+    const onMove=e=>{
+      const dx=e.clientX-startX,newW=side==='left'?startW+dx:startW-dx;
+      target.style.width=Math.max(160,Math.min(newW,500))+'px';
+    };
+    const onUp=()=>{handle.classList.remove('dragging');document.removeEventListener('mousemove',onMove);document.removeEventListener('mouseup',onUp);};
+    document.addEventListener('mousemove',onMove);document.addEventListener('mouseup',onUp);
+  });
+}
+makeResizable('rh-left','sidebar','left');
+makeResizable('rh-right','setlist-panel','right');
+
+// ── Utils ──────────────────────────────────────────────────────────────────
+function scoreColor(s){return s>=80?'#5cfcb8':s>=65?'#7c5cfc':s>=50?'#fcb85c':'#fc5c7d';}
+function fmtDur(s){return`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;}
+function esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+
+init();
+</script>
+</body>
+</html>

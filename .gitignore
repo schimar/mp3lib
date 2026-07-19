@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.pyc
+venv/
+.venv/
+
+# Project-generated output (don't commit results, cached stems, or model weights)
+output/
+stems_cache/
+*.csv
+library_cache.json
+serato_keys.json
+database V2
+
+# OS cruft
+.DS_Store
